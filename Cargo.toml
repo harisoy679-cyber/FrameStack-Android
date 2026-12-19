@@ -54,6 +54,9 @@ target_sdk_version = 34
 [package.metadata.android.application]
 label = "FrameStack"
 
+[package.metadata.android.application.activity]
+orientation = "landscape"
+
 [[package.metadata.android.uses_permission]]
 name = "android.permission.READ_EXTERNAL_STORAGE"
 max_sdk_version = 32
