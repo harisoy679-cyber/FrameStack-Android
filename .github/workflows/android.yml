@@ -47,6 +47,9 @@ jobs:
       - name: Install cargo-apk2
         run: cargo install cargo-apk2 --locked
 
+      - name: Verify Rust formatting
+        run: cargo fmt --all -- --check
+
       - name: Build release APK
         env:
           ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
