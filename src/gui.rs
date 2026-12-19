@@ -765,12 +765,48 @@ pub fn run() -> eframe::Result<()> {
 /// Android entry point (called from `android_main`).
 #[cfg(target_os = "android")]
 pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result<()> {
+    // Hide Android status and navigation bars while FrameStack is active.
+    // IMMERSIVE_STICKY lets the user reveal them temporarily with an edge swipe;
+    // Android hides them again automatically after the transient reveal.
+    apply_immersive_mode();
     let options = eframe::NativeOptions { android_app: Some(app.clone()), ..Default::default() };
     let start = app
         .external_data_path()
         .map(|p| p.to_path_buf())
         .unwrap_or_else(|| PathBuf::from("/storage/emulated/0/Pictures"));
     eframe::run_native("framestack", options, Box::new(move |_cc| Ok(Box::new(App::new(start)))))
+}
+
+/// Apply Android immersive-sticky mode without changing app content layout.
+#[cfg(target_os = "android")]
+fn apply_immersive_mode() {
+    use jni::objects::{JObject, JValue};
+
+    let ctx = ndk_context::android_context();
+    let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else { return };
+    let Ok(mut env) = vm.attach_current_thread() else { return };
+    let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
+
+    // Legacy immersive-sticky flags remain supported by Android and are
+    // deliberately used here for compatibility with NativeActivity.
+    const FLAGS: i32 = 0x0000_0100 // LAYOUT_STABLE
+        | 0x0000_0200 // LAYOUT_HIDE_NAVIGATION
+        | 0x0000_0400 // LAYOUT_FULLSCREEN
+        | 0x0000_0002 // HIDE_NAVIGATION
+        | 0x0000_0004 // FULLSCREEN
+        | 0x0000_1000; // IMMERSIVE_STICKY
+
+    let _ = (|| -> jni::errors::Result<()> {
+        let window = env.call_method(&activity, "getWindow", "()Landroid/view/Window;", &[])?.l()?;
+        let decor = env.call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?.l()?;
+        env.call_method(
+            &decor,
+            "setSystemUiVisibility",
+            "(I)V",
+            &[JValue::Int(FLAGS)],
+        )?;
+        Ok(())
+    })();
 }
 
 /// Request Android access required by the path-based image browser.
