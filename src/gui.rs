@@ -723,18 +723,26 @@ impl eframe::App for App {
                 }
             });
         } else {
-            egui::SidePanel::left("controls").default_width(360.0).show(ctx, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.heading("framestack");
-                    ui.separator();
-                    self.ui_inputs(ui);
-                    ui.separator();
-                    self.ui_settings(ui);
+            egui::SidePanel::left("controls").default_width(340.0).min_width(280.0).show(ctx, |ui| {
+                ui.heading("FrameStack");
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.tab, Tab::Photos, "📷 Frame");
+                    ui.selectable_value(&mut self.tab, Tab::Settings, "⚙ Proses");
+                });
+                ui.separator();
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    match self.tab {
+                        Tab::Photos => self.ui_inputs(ui),
+                        Tab::Settings => self.ui_settings(ui),
+                        Tab::Result => self.ui_settings(ui),
+                    }
                 });
             });
             egui::CentralPanel::default().show(ctx, |ui| {
                 if self.browser.is_some() {
                     self.ui_browser(ui);
+                } else if self.tab == Tab::Result {
+                    self.ui_result(ui);
                 } else {
                     self.ui_result(ui);
                 }
