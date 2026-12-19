@@ -42,7 +42,7 @@ jobs:
       - name: Format Rust sources
         run: cargo fmt --all
       - name: Build Android APK
-        run: cargo apk build --debug --lib
+        run: cargo apk build --lib
       - uses: actions/upload-artifact@v4
         with:
           name: FrameStack-Android-APK
