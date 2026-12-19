@@ -46,9 +46,9 @@ jobs:
         run: |
           set -euo pipefail
           # Keep existing workflow files: this GitHub App cannot push workflow-file changes.
-          git ls-files -z | grep -zv '^\\.github/workflows/' | xargs -0 -r git rm -f --
+          git ls-files -z | grep -zv '^\\.github/' | xargs -0 -r git rm -f --
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
-          mkdir -p src
+          rm -rf /tmp/import/framestack/.github
           cp -a /tmp/import/framestack/. .
           git add -A
           git config user.name "github-actions[bot]"
