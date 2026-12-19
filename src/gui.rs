@@ -692,16 +692,38 @@ pub fn request_storage_permission() {
     let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else { return };
     let Ok(mut env) = vm.attach_current_thread() else { return };
     let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
+
+    // NativeActivity can start in an immersive window. Explicitly restore the
+    // normal system UI so Android keeps the notification and navigation bars.
+    let _ = (|| -> jni::errors::Result<()> {
+        let window = env.call_method(&activity, "getWindow", "()Landroid/view/Window;", &[])?.l()?;
+        env.call_method(&window, "clearFlags", "(I)V", &[JValue::Int(1024)])?;
+        let decor = env.call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?.l()?;
+        env.call_method(&decor, "setSystemUiVisibility", "(I)V", &[JValue::Int(0)])?;
+        Ok(())
+    })();
+
     let sdk = env
         .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")
         .and_then(|v| v.i())
         .unwrap_or(0);
-    let perm = if sdk >= 33 { "android.permission.READ_MEDIA_IMAGES" } else { "android.permission.READ_EXTERNAL_STORAGE" };
+    let permissions: Vec<&str> = if sdk >= 34 {
+        vec![
+            "android.permission.READ_MEDIA_IMAGES",
+            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
+        ]
+    } else if sdk >= 33 {
+        vec!["android.permission.READ_MEDIA_IMAGES"]
+    } else {
+        vec!["android.permission.READ_EXTERNAL_STORAGE"]
+    };
     let _ = (|| -> jni::errors::Result<()> {
         let string_class = env.find_class("java/lang/String")?;
-        let arr = env.new_object_array(1, string_class, JObject::null())?;
-        let s = env.new_string(perm)?;
-        env.set_object_array_element(&arr, 0, s)?;
+        let arr = env.new_object_array(permissions.len() as i32, string_class, JObject::null())?;
+        for (i, permission) in permissions.iter().enumerate() {
+            let value = env.new_string(permission)?;
+            env.set_object_array_element(&arr, i as i32, value)?;
+        }
         let arr_obj: JObject = arr.into();
         env.call_method(
             &activity,
