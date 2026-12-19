@@ -1,136 +1,163 @@
-use anyhow::{bail, Context, Result};
-use clap::{Parser, ValueEnum};
-use image::{imageops::FilterType, RgbImage};
-use rayon::prelude::*;
+use anyhow::{bail, Result};
+use clap::Parser;
+use framestack::align::AlignMode;
+use framestack::output::{to_display, OutputParams};
+use framestack::pipeline::{self, Event, Settings};
+use framestack::stack::{Mode, StackParams};
+use framestack::io;
 use std::path::PathBuf;
-
-#[derive(Copy, Clone, Debug, ValueEnum)]
-enum Mode {
-    /// Rata-rata: mengurangi noise
-    Mean,
-    /// Median: membuang objek bergerak / hot pixel
-    Median,
-    /// Piksel paling terang: star trails, light painting
-    Max,
-    /// Piksel paling gelap
-    Min,
-    /// Rata-rata dengan membuang outlier (kappa-sigma clipping)
-    Sigma,
-}
+use std::sync::atomic::AtomicBool;
 
 #[derive(Parser)]
-#[command(name = "framestack", about = "Gabungkan banyak gambar menjadi satu")]
-struct Args {
-    /// Daftar gambar input
-    #[arg(required = true)]
+#[command(
+    name = "framestack",
+    version,
+    about = "Tumpuk banyak foto: alignment otomatis, RAW, dark/flat/bias, berbagai mode blending",
+    long_about = None
+)]
+struct Cli {
+    /// Light frames (file atau folder). Kosongkan untuk membuka GUI.
     inputs: Vec<PathBuf>,
 
-    /// File output (format mengikuti ekstensi: png/jpg/tif)
+    /// File output (png/jpg/tif sesuai ekstensi)
     #[arg(short, long, default_value = "stacked.png")]
     output: PathBuf,
 
+    /// Mode blending
     #[arg(short, long, value_enum, default_value_t = Mode::Mean)]
     mode: Mode,
 
-    /// Ambang sigma untuk mode `sigma`
-    #[arg(long, default_value_t = 2.0)]
-    kappa: f32,
+    /// Dark frame (file atau folder, boleh diulang)
+    #[arg(long = "dark")]
+    darks: Vec<PathBuf>,
 
-    /// Resize semua gambar ke ukuran gambar pertama jika berbeda
+    /// Flat frame (file atau folder, boleh diulang)
+    #[arg(long = "flat")]
+    flats: Vec<PathBuf>,
+
+    /// Bias/offset frame (file atau folder, boleh diulang)
+    #[arg(long = "bias")]
+    biases: Vec<PathBuf>,
+
+    /// Alignment otomatis
+    #[arg(short, long, value_enum, default_value_t = AlignMode::Translate)]
+    align: AlignMode,
+
+    /// Rotasi maksimum yang dicari (derajat) pada --align rotate
+    #[arg(long, default_value_t = 5.0)]
+    max_rotation: f32,
+
+    /// Indeks frame referensi (mulai dari 0)
+    #[arg(long, default_value_t = 0)]
+    reference: usize,
+
+    /// Lewati frame dengan keyakinan alignment di bawah nilai ini
+    #[arg(long, default_value_t = 0.01)]
+    min_confidence: f32,
+
+    /// Sigma clipping: batas bawah (kali sigma)
+    #[arg(long, default_value_t = 2.5)]
+    kappa_low: f32,
+
+    /// Sigma clipping: batas atas (kali sigma)
+    #[arg(long, default_value_t = 2.5)]
+    kappa_high: f32,
+
+    /// Sigma clipping: jumlah iterasi maksimum
+    #[arg(long, default_value_t = 5)]
+    iterations: usize,
+
+    /// Min/max rejection: jumlah nilai dibuang di tiap ujung
+    #[arg(long, default_value_t = 1)]
+    trim: usize,
+
+    /// Trails: faktor peredam riwayat per frame (1.0 = lighten biasa)
+    #[arg(long, default_value_t = 0.9)]
+    decay: f32,
+
+    /// Auto-stretch hasil (berguna untuk astrofotografi/RAW linear)
+    #[arg(long)]
+    stretch: bool,
+
+    /// Gamma output (default: 2.2 untuk RAW, 1.0 untuk lainnya)
+    #[arg(long)]
+    gamma: Option<f32>,
+
+    /// Kedalaman bit output (16 hanya untuk PNG/TIFF)
+    #[arg(long, default_value_t = 8, value_parser = clap::value_parser!(u8).range(8..=16))]
+    bits: u8,
+
+    /// Ubah ukuran frame yang berbeda mengikuti frame referensi
     #[arg(long)]
     resize: bool,
-}
 
-fn load_all(args: &Args) -> Result<(Vec<Vec<u8>>, u32, u32)> {
-    let mut frames = Vec::with_capacity(args.inputs.len());
-    let (mut w, mut h) = (0u32, 0u32);
-    for (i, path) in args.inputs.iter().enumerate() {
-        let mut img: RgbImage = image::open(path)
-            .with_context(|| format!("gagal membuka {}", path.display()))?
-            .to_rgb8();
-        if i == 0 {
-            (w, h) = img.dimensions();
-        } else if img.dimensions() != (w, h) {
-            if args.resize {
-                img = image::imageops::resize(&img, w, h, FilterType::Lanczos3);
-            } else {
-                bail!(
-                    "{} berukuran {:?}, seharusnya {}x{} (gunakan --resize)",
-                    path.display(),
-                    img.dimensions(),
-                    w,
-                    h
-                );
-            }
-        }
-        eprintln!("[{}/{}] {}", i + 1, args.inputs.len(), path.display());
-        frames.push(img.into_raw());
-    }
-    Ok((frames, w, h))
-}
+    /// Jangan terapkan white balance kamera pada file RAW
+    #[arg(long)]
+    no_wb: bool,
 
-fn reduce(mode: Mode, kappa: f32, v: &mut [f32]) -> f32 {
-    match mode {
-        Mode::Mean => v.iter().sum::<f32>() / v.len() as f32,
-        Mode::Max => v.iter().cloned().fold(f32::MIN, f32::max),
-        Mode::Min => v.iter().cloned().fold(f32::MAX, f32::min),
-        Mode::Median => {
-            v.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
-            let n = v.len();
-            if n % 2 == 1 {
-                v[n / 2]
-            } else {
-                (v[n / 2 - 1] + v[n / 2]) / 2.0
-            }
-        }
-        Mode::Sigma => {
-            let mut slice: &mut [f32] = v;
-            let mut mean = 0.0f32;
-            for _ in 0..5 {
-                let n = slice.len() as f32;
-                mean = slice.iter().sum::<f32>() / n;
-                let var = slice.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / n;
-                let limit = kappa * var.sqrt();
-                // pindahkan nilai yang lolos ke depan slice
-                let mut keep = 0;
-                for j in 0..slice.len() {
-                    if (slice[j] - mean).abs() <= limit {
-                        slice.swap(keep, j);
-                        keep += 1;
-                    }
-                }
-                if keep == slice.len() || keep == 0 {
-                    break;
-                }
-                slice = &mut slice[..keep];
-            }
-            mean
-        }
-    }
+    /// Mode pratinjau cepat: proses dengan sisi terpanjang sekitar N piksel
+    #[arg(long, value_name = "N")]
+    preview: Option<usize>,
+
+    /// Buka antarmuka grafis
+    #[arg(long)]
+    gui: bool,
 }
 
 fn main() -> Result<()> {
-    let args = Args::parse();
-    let (frames, w, h) = load_all(&args)?;
-    let n = frames.len();
-    eprintln!("Stacking {n} gambar ({w}x{h}), mode {:?}...", args.mode);
+    let cli = Cli::parse();
 
-    let mut out = vec![0u8; w as usize * h as usize * 3];
-    out.par_iter_mut().enumerate().for_each_init(
-        || vec![0f32; n],
-        |scratch, (idx, px)| {
-            for (k, f) in frames.iter().enumerate() {
-                scratch[k] = f[idx] as f32;
-            }
-            *px = reduce(args.mode, args.kappa, scratch)
-                .round()
-                .clamp(0.0, 255.0) as u8;
+    if cli.gui || cli.inputs.is_empty() {
+        #[cfg(feature = "gui")]
+        {
+            return framestack::gui::run().map_err(|e| anyhow::anyhow!("GUI error: {e}"));
+        }
+        #[cfg(not(feature = "gui"))]
+        {
+            bail!("Tidak ada input. Build ini tanpa GUI; jalankan dengan --help.");
+        }
+    }
+
+    let bits = if cli.bits > 8 { 16 } else { 8 };
+    let settings = Settings {
+        lights: cli.inputs,
+        darks: cli.darks,
+        flats: cli.flats,
+        biases: cli.biases,
+        align: cli.align,
+        max_rotation: cli.max_rotation,
+        reference: cli.reference,
+        min_confidence: cli.min_confidence,
+        stack: StackParams {
+            mode: cli.mode,
+            kappa_low: cli.kappa_low,
+            kappa_high: cli.kappa_high,
+            iterations: cli.iterations,
+            trim: cli.trim,
+            decay: cli.decay,
         },
-    );
+        output: OutputParams { stretch: cli.stretch, gamma: cli.gamma, bits },
+        resize: cli.resize,
+        use_wb: !cli.no_wb,
+        preview_max: cli.preview,
+    };
 
-    RgbImage::from_raw(w, h, out)
-        .context("buffer output tidak valid")?
-        .save(&args.output)?;
-    eprintln!("Selesai -> {}", args.output.display());
+    let cancel = AtomicBool::new(false);
+    let outcome = pipeline::run(&settings, &cancel, &|e| {
+        if let Event::Log(m) = e {
+            eprintln!("{m}");
+        }
+    })?;
+    if outcome.used == 0 {
+        bail!("semua frame dilewati");
+    }
+    let display = to_display(&outcome.frame, &settings.output, outcome.any_raw);
+    io::save(&cli.output, &display, settings.output.bits)?;
+    eprintln!(
+        "Selesai: {} frame dipakai, {} dilewati -> {}",
+        outcome.used,
+        outcome.skipped,
+        cli.output.display()
+    );
     Ok(())
 }

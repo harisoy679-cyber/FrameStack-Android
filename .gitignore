@@ -1,5 +1,4 @@
 /target
-*.png
-*.jpg
-*.tif
-!docs/*
+*.apk
+*.aab
+Cargo.lock.bak

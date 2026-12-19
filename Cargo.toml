@@ -1,49 +1,62 @@
 [package]
 name = "framestack"
-version = "0.1.0"
+version = "0.3.0"
 edition = "2021"
+description = "Image stacker: alignment, RAW, dark/flat calibration, many blend modes. CLI, desktop GUI and Android app."
+license = "MIT"
 
 [lib]
 name = "framestack"
-crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+crate-type = ["lib", "cdylib"]
 
 [[bin]]
 name = "framestack"
 path = "src/main.rs"
 
+[features]
+default = ["gui", "raw"]
+gui = ["dep:eframe"]
+# Camera RAW decoding via rawloader (LGPL-2.1). Disable with --no-default-features --features gui
+raw = ["dep:rawloader"]
+
 [dependencies]
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "bmp", "webp"] }
+rawloader = { version = "0.37", optional = true }
 rayon = "1"
-slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-18", "backend-android-activity-06", "renderer-femtovg"] }
-robius-file-picker = "0.3.1"
+rustfft = "6"
 
-[build-dependencies]
-slint-build = "1.19.1"
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.31", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.31", optional = true, default-features = false, features = ["default_fonts", "glow", "android-native-activity"] }
+android-activity = { version = "0.6", features = ["native-activity"] }
+jni = "0.21"
+ndk-context = "0.1"
 
 [profile.release]
 opt-level = 3
-lto = true
-codegen-units = 1
-panic = "abort"
+lto = "thin"
 
+# ---- Android packaging (cargo-apk): cargo apk build --release --lib
 [package.metadata.android]
 package = "com.framestack.app"
-label = "FrameStack"
+apk_name = "framestack"
+build_targets = ["aarch64-linux-android"]
 
 [package.metadata.android.sdk]
 min_sdk_version = 26
-target_sdk_version = 35
+target_sdk_version = 34
 
-[[package.metadata.android.application.activity]]
-name = "android.app.NativeActivity"
-config_changes = "orientation|keyboardHidden|screenSize"
+[package.metadata.android.application]
+label = "framestack"
 
-[[package.metadata.android.application.activity.meta_data]]
-name = "android.app.lib_name"
-value = "framestack"
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_EXTERNAL_STORAGE"
+max_sdk_version = 32
 
-[[package.metadata.android.application.activity.intent_filter]]
-actions = ["android.intent.action.MAIN"]
-categories = ["android.intent.category.LAUNCHER"]
+[[package.metadata.android.uses_permission]]
+name = "android.permission.READ_MEDIA_IMAGES"

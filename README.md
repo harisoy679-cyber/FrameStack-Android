@@ -1,35 +1,55 @@
-# FrameStack Android
+# framestack
 
-FrameStack is a native Android astrophotography stacking app written entirely in Rust.
+Image stacker written in Rust: CLI, desktop GUI and Android app.
 
-## Technology
-- Rust image-processing engine using Rayon
-- Slint UI with its Android NativeActivity backend
-- Android system photo picker and document export through robius-file-picker
-- Android ARM64 build through cargo-apk2
+## Fitur
 
-## Current Android functionality
-- Import images one at a time from the Android photo picker (repeat to add more)
-- Mean, Median, Maximum, Minimum and Sigma Clipping stacking
-- Parallel per-channel pixel processing
-- Export the stacked result as PNG through Android's save dialog
+- **Alignment otomatis**: translasi (phase correlation, sub-piksel) dan translasi + rotasi.
+- **RAW** (DNG, CR2, NEF, ARW, ORF, RAF, RW2, PEF, ... tidak termasuk CR3), demosaic bilinear, white balance kamera.
+- **Kalibrasi**: dark, flat, bias (master median).
+- **Blending**: mean, median, lighten, darken, sigma clipping, min/max rejection, sum, trails (lighten dengan peredam).
+- **Output**: auto-stretch, gamma, PNG/JPG/TIFF, 8 atau 16 bit.
+- **Preview** cepat (CLI `--preview N`, tombol Preview di GUI).
+- **GUI** responsif: layout ponsel (tab) dan desktop (panel samping), file browser bawaan.
 
-All processing is performed locally on the device.
+## CLI
 
-## Supported input formats
-JPEG, PNG and TIFF, subject to the image decoder's supported variants. All selected images must have identical dimensions. Automatic star alignment, calibration frames, RAW/DNG decoding and 16-bit output are not implemented yet.
-
-## Build Android APK
-
-Install Rust, Android SDK/NDK, Java 17 and cargo-apk2, then:
-
-```sh
-rustup target add aarch64-linux-android
-cargo install cargo-apk2
-cargo apk2 build --target aarch64-linux-android --lib --release
+```
+framestack foto/ --dark darks/ --flat flats/ -a rotate -m sigma --stretch --bits 16 -o hasil.png
+framestack            # tanpa argumen: membuka GUI
 ```
 
-The APK is generated in `target/release/apk/`.
+## Build desktop
 
-## License
-MIT (see LICENSE). Slint's own licensing terms also apply to the Slint dependency.
+```
+cargo build --release                                   # CLI + GUI + RAW
+cargo build --release --no-default-features --features gui   # tanpa RAW (tanpa dependensi LGPL)
+```
+
+## Build Android (APK)
+
+Prasyarat: Android SDK + NDK, target Rust `aarch64-linux-android`, dan `cargo-apk`.
+
+```
+rustup target add aarch64-linux-android
+cargo install cargo-apk --locked
+export ANDROID_HOME=/path/ke/Android/Sdk
+export ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/<versi>
+cargo apk build --release --lib
+```
+
+APK ada di `target/release/apk/`. Workflow GitHub Actions (`.github/workflows/ci.yml`) membangunnya otomatis.
+
+Catatan Android:
+- Saat pertama dibuka, aplikasi meminta izin membaca foto. Jika folder DCIM/Pictures kosong, izinkan manual di
+  Pengaturan > Aplikasi > framestack > Izin.
+- Folder default hasil: folder data aplikasi (tidak perlu izin tulis). Anda bisa mengubah path output.
+- Memori: setiap frame disimpan 16-bit RGB di RAM (foto 12 MP ≈ 72 MB/frame). Gunakan Preview atau
+  jumlah frame lebih sedikit pada ponsel dengan RAM kecil.
+
+## Legal
+
+Kode di repo ini ditulis dari nol (algoritma umum: phase correlation, sigma clipping, dsb.) dan berlisensi MIT.
+Proyek ini tidak menyalin kode, aset, ikon, atau nama dari aplikasi lain.
+Dependensi pihak ketiga ada di `THIRD_PARTY_NOTICES.md`; perhatikan bahwa fitur `raw` memakai
+`rawloader` (LGPL-2.1).
