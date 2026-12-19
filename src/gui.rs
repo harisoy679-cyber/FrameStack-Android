@@ -160,7 +160,10 @@ fn default_roots(start: &Path) -> Vec<(String, PathBuf)> {
         }
     };
     for (n, p) in candidates {
-        if p.is_dir() {
+        // On Android, keep standard media roots even before the user grants
+        // broad file access; checking is_dir() here can hide them permanently
+        // while scoped storage is still blocking the initial probe.
+        if cfg!(target_os = "android") || p.is_dir() {
             v.push((n.to_string(), p));
         }
     }
@@ -684,10 +687,13 @@ pub fn run_android(app: android_activity::AndroidApp) -> eframe::Result<()> {
     eframe::run_native("framestack", options, Box::new(move |_cc| Ok(Box::new(App::new(start)))))
 }
 
-/// Ask Android for permission to read photos (READ_MEDIA_IMAGES on 13+, READ_EXTERNAL_STORAGE before).
+/// Request Android access required by the path-based image browser.
+/// Android's scoped photo permission does not grant arbitrary filesystem access
+/// to DNG/RAW/JPEG files in user folders, so guide the user to the app-specific
+/// "All files access" setting on Android 11+.
 #[cfg(target_os = "android")]
 pub fn request_storage_permission() {
-    use jni::objects::{JObject, JValue};
+    use jni::objects::{JObject, JString, JValue};
     let ctx = ndk_context::android_context();
     let Ok(vm) = (unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }) else { return };
     let Ok(mut env) = vm.attach_current_thread() else { return };
@@ -697,30 +703,74 @@ pub fn request_storage_permission() {
         .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")
         .and_then(|v| v.i())
         .unwrap_or(0);
-    let permissions: Vec<&str> = if sdk >= 34 {
-        vec![
-            "android.permission.READ_MEDIA_IMAGES",
-            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED",
-        ]
-    } else if sdk >= 33 {
-        vec!["android.permission.READ_MEDIA_IMAGES"]
-    } else {
-        vec!["android.permission.READ_EXTERNAL_STORAGE"]
-    };
-    let _ = (|| -> jni::errors::Result<()> {
-        let string_class = env.find_class("java/lang/String")?;
-        let arr = env.new_object_array(permissions.len() as i32, string_class, JObject::null())?;
-        for (i, permission) in permissions.iter().enumerate() {
-            let value = env.new_string(permission)?;
-            env.set_object_array_element(&arr, i as i32, value)?;
+
+    if sdk >= 30 {
+        let allowed = env
+            .call_static_method(
+                "android/os/Environment",
+                "isExternalStorageManager",
+                "()Z",
+                &[],
+            )
+            .and_then(|v| v.z())
+            .unwrap_or(false);
+        if !allowed {
+            let _ = (|| -> jni::errors::Result<()> {
+                let intent = env.new_object("android/content/Intent", "()V", &[])?;
+                let action: JString = env.new_string("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION")?;
+                env.call_method(
+                    &intent,
+                    "setAction",
+                    "(Ljava/lang/String;)Landroid/content/Intent;",
+                    &[JValue::Object(&action)],
+                )?;
+                let package = env
+                    .call_method(&activity, "getPackageName", "()Ljava/lang/String;", &[])?
+                    .l()?;
+                let uri_class = env.find_class("android/net/Uri")?;
+                let prefix: JString = env.new_string("package:")?;
+                let package_text = env.call_method(&package, "toString", "()Ljava/lang/String;", &[])?.l()?;
+                let prefix_text = env.get_string(&env.new_string("package:")?)?.to_string();
+                let package_text_value = env.get_string(&JString::from(package_text))?.to_string();
+                let uri_text = env.new_string(format!("{prefix_text}{package_text_value}"))?;
+                let uri = env
+                    .call_static_method(
+                        uri_class,
+                        "parse",
+                        "(Ljava/lang/String;)Landroid/net/Uri;",
+                        &[JValue::Object(&uri_text)],
+                    )?
+                    .l()?;
+                env.call_method(
+                    &intent,
+                    "setData",
+                    "(Landroid/net/Uri;)Landroid/content/Intent;",
+                    &[JValue::Object(&uri)],
+                )?;
+                env.call_method(
+                    &activity,
+                    "startActivity",
+                    "(Landroid/content/Intent;)V",
+                    &[JValue::Object(&intent)],
+                )?;
+                Ok(())
+            })();
         }
-        let arr_obj: JObject = arr.into();
-        env.call_method(
-            &activity,
-            "requestPermissions",
-            "([Ljava/lang/String;I)V",
-            &[JValue::Object(&arr_obj), JValue::Int(1)],
-        )?;
-        Ok(())
-    })();
+    } else {
+        let permissions = ["android.permission.READ_EXTERNAL_STORAGE"];
+        let _ = (|| -> jni::errors::Result<()> {
+            let string_class = env.find_class("java/lang/String")?;
+            let arr = env.new_object_array(1, string_class, JObject::null())?;
+            let value = env.new_string(permissions[0])?;
+            env.set_object_array_element(&arr, 0, value)?;
+            let arr_obj: JObject = arr.into();
+            env.call_method(
+                &activity,
+                "requestPermissions",
+                "([Ljava/lang/String;I)V",
+                &[JValue::Object(&arr_obj), JValue::Int(1)],
+            )?;
+            Ok(())
+        })();
+    }
 }
