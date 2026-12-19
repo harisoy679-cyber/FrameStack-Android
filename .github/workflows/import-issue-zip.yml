@@ -23,7 +23,7 @@ jobs:
         with:
           script: |
             const body = context.payload.comment.body || "";
-            const urls = [...body.matchAll(/https?:\\/\\/[^\\s)]+/g)].map(m => m[0].replace(/[>,]+$/, ""));
+            const urls = [...body.matchAll(/https?:\\/\\/[^\\s)]+/g)].map(m => m[0].replace(/[>),.]+$/, ""));
             const zip = urls.find(url => /\\.zip(?:\\?|$)/i.test(url) && /user-attachments|github\\.com/i.test(url));
             if (!zip) core.setFailed("Komentar belum berisi tautan lampiran .zip.");
             core.setOutput("url", zip);
