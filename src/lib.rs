@@ -1,3 +1,5 @@
+mod engine;
+
 use image::{ImageFormat, RgbImage};
 use rayon::prelude::*;
 use robius_file_picker::FileDialog;
