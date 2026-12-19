@@ -100,7 +100,7 @@ pub fn run(s: &Settings, cancel: &AtomicBool, report: &(dyn Fn(Event) + Sync)) -
             // Keeping every aligned frame in memory is expensive: 16-bit RGB
             // packed data costs about 6 bytes per pixel per light. On phones,
             // cap that buffer so a large DNG set cannot exhaust Android RAM.
-            let budget: usize = if cfg!(target_os = "android) {
+            let budget: usize = if cfg!(target_os = "android") {
                 192 * 1024 * 1024
             } else {
                 1024 * 1024 * 1024
