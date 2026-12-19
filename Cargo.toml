@@ -63,3 +63,6 @@ name = "android.permission.READ_MEDIA_IMAGES"
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.MANAGE_EXTERNAL_STORAGE"
