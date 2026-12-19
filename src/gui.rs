@@ -693,16 +693,6 @@ pub fn request_storage_permission() {
     let Ok(mut env) = vm.attach_current_thread() else { return };
     let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
 
-    // NativeActivity can start in an immersive window. Explicitly restore the
-    // normal system UI so Android keeps the notification and navigation bars.
-    let _ = (|| -> jni::errors::Result<()> {
-        let window = env.call_method(&activity, "getWindow", "()Landroid/view/Window;", &[])?.l()?;
-        env.call_method(&window, "clearFlags", "(I)V", &[JValue::Int(1024)])?;
-        let decor = env.call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?.l()?;
-        env.call_method(&decor, "setSystemUiVisibility", "(I)V", &[JValue::Int(0)])?;
-        Ok(())
-    })();
-
     let sdk = env
         .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")
         .and_then(|v| v.i())
