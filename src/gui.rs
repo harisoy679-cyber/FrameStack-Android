@@ -54,7 +54,8 @@ enum Tab {
 struct Browser {
     target: Target,
     dir: PathBuf,
-    entries: Vec<(PathBuf, bool)>,
+    // (path, is_directory, supported_image)
+    entries: Vec<(PathBuf, bool, bool)>,
     selected: HashSet<PathBuf>,
     error: Option<String>,
 }
@@ -77,19 +78,32 @@ impl Browser {
         self.error = None;
         match std::fs::read_dir(&self.dir) {
             Ok(rd) => {
-                for e in rd.flatten() {
+                for entry in rd {
+                    let e = match entry {
+                        Ok(e) => e,
+                        Err(err) => {
+                            self.error = Some(format!("Sebagian isi folder gagal dibaca: {err}"));
+                            continue;
+                        }
+                    };
                     let p = e.path();
                     let name = e.file_name().to_string_lossy().into_owned();
                     if name.starts_with('.') {
                         continue;
                     }
                     if p.is_dir() {
-                        self.entries.push((p, true));
-                    } else if io::is_supported(&p) {
-                        self.entries.push((p, false));
+                        self.entries.push((p, true, false));
+                    } else if p.is_file() {
+                        // Keep unsupported files visible so an empty browser cannot
+                        // hide an extension mismatch from the user.
+                        self.entries.push((p.clone(), false, io::is_supported(&p)));
                     }
                 }
-                self.entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                self.entries.sort_by(|a, b| {
+                    b.1.cmp(&a.1)
+                        .then_with(|| b.2.cmp(&a.2))
+                        .then_with(|| a.0.cmp(&b.0))
+                });
             }
             Err(e) => {
                 self.error = Some(format!(
@@ -570,16 +584,28 @@ impl App {
         if let Some(e) = &b.error {
             ui.colored_label(egui::Color32::LIGHT_RED, e);
         }
+        let folder_count = b.entries.iter().filter(|entry| entry.1).count();
+        let supported_count = b.entries.iter().filter(|entry| !entry.1 && entry.2).count();
+        let other_count = b.entries.iter().filter(|entry| !entry.1 && !entry.2).count();
+        ui.small(format!(
+            "Folder: {folder_count} · Gambar didukung: {supported_count} · File format lain: {other_count}"
+        ));
+        if b.entries.is_empty() && b.error.is_none() {
+            ui.colored_label(
+                egui::Color32::YELLOW,
+                "Folder terbaca tetapi tidak ada isi yang terlihat. Periksa izin akses penyimpanan Android.",
+            );
+        }
         ui.separator();
         let avail = (ui.available_height() - 60.0).max(120.0);
         egui::ScrollArea::vertical().max_height(avail).auto_shrink([false, false]).show(ui, |ui| {
             let entries = b.entries.clone();
-            for (p, is_dir) in entries {
+            for (p, is_dir, supported) in entries {
                 if is_dir {
                     if ui.button(format!("📁 {}", short(&p))).clicked() {
                         goto = Some(p.clone());
                     }
-                } else {
+                } else if supported {
                     let mut sel = b.selected.contains(&p);
                     if ui.checkbox(&mut sel, short(&p)).changed() {
                         if sel {
@@ -588,14 +614,19 @@ impl App {
                             b.selected.remove(&p);
                         }
                     }
+                } else {
+                    ui.add_enabled(
+                        false,
+                        egui::Checkbox::new(&mut false, format!("{}  · format belum didukung", short(&p))),
+                    );
                 }
             }
         });
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             if ui.button("Pilih semua file").clicked() {
-                for (p, d) in &b.entries {
-                    if !d {
+                for (p, is_dir, supported) in &b.entries {
+                    if !is_dir && *supported {
                         b.selected.insert(p.clone());
                     }
                 }
