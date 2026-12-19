@@ -729,7 +729,7 @@ pub fn request_storage_permission() {
                     .l()?;
                 let uri_class = env.find_class("android/net/Uri")?;
                 let package_text = env.call_method(&package, "toString", "()Ljava/lang/String;", &[])?.l()?;
-                let package_text_value = env.get_string(&JString::from(package_text))?.to_string();
+                let package_text_value = env.get_string(&JString::from(package_text))?.to_string_lossy().into_owned();
                 let uri_text = env.new_string(format!("package:{package_text_value}"))?;
                 let uri = env
                     .call_static_method(
