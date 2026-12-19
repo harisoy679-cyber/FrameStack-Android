@@ -23,9 +23,12 @@ jobs:
         with:
           script: |
             const body = context.payload.comment.body || "";
-            const urls = [...body.matchAll(/https?:\\/\\/[^\\s)]+/g)].map(m => m[0].replace(/[>),.]+$/, ""));
-            const zip = urls.find(url => /\\.zip(?:\\?|$)/i.test(url) && /user-attachments|github\\.com/i.test(url));
-            if (!zip) core.setFailed("Komentar belum berisi tautan lampiran .zip.");
+            const urls = body.split("https://").slice(1).map(part => "https://" + part.split(" ")[0].split(")")[0].replace(/[>,.]+$/, ""));
+            const zip = urls.find(url => url.toLowerCase().includes(".zip") && url.includes("github.com"));
+            if (!zip) {
+              core.setFailed("Komentar belum berisi tautan lampiran .zip.");
+              return;
+            }
             core.setOutput("url", zip);
       - name: Download and validate archive
         env:
