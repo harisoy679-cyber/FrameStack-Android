@@ -34,7 +34,7 @@ jobs:
           packages: "platform-tools"
 
       - name: Install Android NDK and platform
-        run: sdkmanager "ndk;30.0.14990000" "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "ndk;27.0.12077973" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -49,7 +49,7 @@ jobs:
 
       - name: Build release APK
         env:
-          ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk/30.0.14990000
+          ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
         run: cargo apk2 build --target aarch64-linux-android --lib --release
 
       - name: Upload APK
