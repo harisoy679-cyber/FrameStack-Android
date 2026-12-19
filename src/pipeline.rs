@@ -96,7 +96,28 @@ pub fn run(s: &Settings, cancel: &AtomicBool, report: &(dyn Fn(Event) + Sync)) -
     let ref_raw = io::load(&lights[ref_idx], s.use_wb)?;
     let scale = match s.preview_max {
         Some(m) if m > 0 => ref_raw.w.max(ref_raw.h).div_ceil(m).max(1),
-        _ => 1,
+        _ => {
+            // Keeping every aligned frame in memory is expensive: 16-bit RGB
+            // packed data costs about 6 bytes per pixel per light. On phones,
+            // cap that buffer so a large DNG set cannot exhaust Android RAM.
+            let budget: usize = if cfg!(target_os = "android) {
+                192 * 1024 * 1024
+            } else {
+                1024 * 1024 * 1024
+            };
+            let bytes = ref_raw.w.saturating_mul(ref_raw.h)
+                .saturating_mul(3).saturating_mul(2).saturating_mul(n);
+            if bytes > budget {
+                let ratio = (bytes as f64 / budget as f64).sqrt().ceil() as usize;
+                report(Event::Log(format!(
+                    "Pengaman memori aktif: resolusi kerja diturunkan 1/{} agar {} frame tidak memenuhi RAM.",
+                    ratio.max(1), n
+                )));
+                ratio.max(1)
+            } else {
+                1
+            }
+        }
     };
     let mut ref_frame = ref_raw.downscale(scale);
     let (w, h) = ref_frame.dims();
