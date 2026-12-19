@@ -211,16 +211,63 @@ impl App {
     }
 
     fn add_to(&mut self, target: Target, paths: Vec<PathBuf>) {
-        match target {
-            Target::Lights => {
-                if let Ok(files) = io::expand_paths(&paths) {
-                    self.lights.extend(files.into_iter().map(|path| Light { path, enabled: true }));
+        if paths.is_empty() {
+            self.status = "Tidak ada file yang dipilih.".into();
+            return;
+        }
+
+        let files = match io::expand_paths(&paths) {
+            Ok(files) => files,
+            Err(e) => {
+                self.status = format!("Gagal menambahkan frame: {e:#}");
+                return;
+            }
+        };
+
+        let mut added = 0usize;
+        for path in files {
+            if !io::is_supported(&path) || !path.is_file() {
+                continue;
+            }
+            match target {
+                Target::Lights => {
+                    if !self.lights.iter().any(|item| item.path == path) {
+                        self.lights.push(Light { path, enabled: true });
+                        added += 1;
+                    }
+                }
+                Target::Darks => {
+                    if !self.darks.contains(&path) {
+                        self.darks.push(path);
+                        added += 1;
+                    }
+                }
+                Target::Flats => {
+                    if !self.flats.contains(&path) {
+                        self.flats.push(path);
+                        added += 1;
+                    }
+                }
+                Target::Bias => {
+                    if !self.biases.contains(&path) {
+                        self.biases.push(path);
+                        added += 1;
+                    }
                 }
             }
-            Target::Darks => self.darks.extend(paths),
-            Target::Flats => self.flats.extend(paths),
-            Target::Bias => self.biases.extend(paths),
         }
+
+        let total = match target {
+            Target::Lights => self.lights.len(),
+            Target::Darks => self.darks.len(),
+            Target::Flats => self.flats.len(),
+            Target::Bias => self.biases.len(),
+        };
+        self.status = if added > 0 {
+            format!("{added} frame {} berhasil ditambahkan. Total: {total}.", target.label())
+        } else {
+            format!("Tidak ada frame baru yang ditambahkan. Pastikan file DNG/RAW/JPEG berada di folder yang dibuka dan belum ditambahkan.")
+        };
     }
 
     fn settings(&self, preview: bool) -> Settings {
