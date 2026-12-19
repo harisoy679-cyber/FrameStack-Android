@@ -27,9 +27,15 @@ jobs:
           java-version: "17"
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-      - name: Install Android SDK and NDK
+        with:
+          accept-android-sdk-licenses: true
+          packages: |
+            platform-tools
+            platforms;android-35
+            ndk;27.0.12077973
+            build-tools;35.0.0
+      - name: Configure Android NDK
         run: |
-          sdkmanager --install "platform-tools" "platforms;android-35" "ndk;27.0.12077973" "build-tools;35.0.0"
           echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
       - name: Install cargo-apk
