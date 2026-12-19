@@ -7,6 +7,7 @@ export component MainWindow inherits Window {
     background: #0b1020;
 
     in-out property <int> image-count: 0;
+    in-out property <int> mode-index: 0;
     in-out property <string> status: "Tambahkan foto langit untuk mulai stacking.";
     in-out property <bool> busy: false;
     callback add-image();
@@ -39,11 +40,7 @@ export component MainWindow inherits Window {
                 alignment: center;
                 spacing: 6px;
                 Text {
-                    text: "\\(image-count)"; // replaced by binding below
-                    visible: false;
-                }
-                Text {
-                    text: "\\{image-count} foto dipilih";
+                    text: "{root.image-count} foto dipilih";
                     color: #ffffff;
                     font-size: 24px;
                     font-weight: 600;
@@ -72,7 +69,7 @@ export component MainWindow inherits Window {
         }
         ComboBox {
             model: ["Mean", "Median", "Maximum", "Minimum", "Sigma Clipping"];
-            current-index: 0;
+            current-index: <=> root.mode-index;
         }
 
         Text {
@@ -103,7 +100,7 @@ export component MainWindow inherits Window {
         }
 
         Text {
-            text: "Pemrosesan berjalan secara lokal di perangkat. Tidak ada foto yang diunggah ke server.";
+            text: "Pemrosesan berjalan secara lokal di perangkat. Foto tidak diunggah ke server.";
             color: #7383a6;
             font-size: 11px;
             horizontal-alignment: center;
