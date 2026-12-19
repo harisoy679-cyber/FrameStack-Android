@@ -2,115 +2,117 @@ import { Button, ComboBox } from "std-widgets.slint";
 
 export component MainWindow inherits Window {
     title: "FrameStack";
-    width: 420px;
-    height: 820px;
-    background: #0b1020;
+    width: 412px;
+    height: 850px;
+    background: #0d111b;
 
     in-out property <int> image-count: 0;
     in-out property <int> mode-index: 0;
-    in-out property <string> status: "Tambahkan foto langit untuk mulai stacking.";
+    in-out property <int> page: 0;
+    in-out property <string> status: "Tambahkan foto untuk memulai.";
     in-out property <bool> busy: false;
     callback add-image();
     callback start-stack();
 
     VerticalLayout {
-        padding: 22px;
-        spacing: 14px;
-
-        Text {
-            text: "FrameStack";
-            color: #f4f6ff;
-            font-size: 30px;
-            font-weight: 700;
-        }
-        Text {
-            text: "ASTROPHOTOGRAPHY IMAGE STACKER";
-            color: #91a1c7;
-            font-size: 11px;
-            letter-spacing: 1px;
-        }
-
+        padding: 16px;
+        spacing: 12px;
         Rectangle {
-            height: 130px;
-            background: #151e34;
-            border-radius: 16px;
-            border-width: 1px;
-            border-color: #293858;
-            VerticalLayout {
+            height: 46px;
+            background: transparent;
+            HorizontalLayout {
                 alignment: center;
-                spacing: 6px;
-                Text {
-                    text: "{root.image-count} foto dipilih";
-                    color: #ffffff;
-                    font-size: 24px;
-                    font-weight: 600;
-                    horizontal-alignment: center;
+                spacing: 9px;
+                Rectangle { width: 34px; height: 34px; border-radius: 10px; background: #263c68;
+                    Text { text: "✦"; color: #b9d2ff; font-size: 21px; horizontal-alignment: center; vertical-alignment: center; }
                 }
-                Text {
-                    text: "Pilih foto JPEG, PNG, atau TIFF";
-                    color: #9eacc8;
-                    font-size: 12px;
-                    horizontal-alignment: center;
+                VerticalLayout { spacing: 0px;
+                    Text { text: "FrameStack"; color: #f3f5fb; font-size: 21px; font-weight: 700; }
+                    Text { text: "ASTRO IMAGE PROCESSING"; color: #8190aa; font-size: 9px; letter-spacing: 1px; }
                 }
+                Rectangle { background: transparent; }
+                Text { text: "RUST"; color: #9ebcff; font-size: 10px; }
             }
         }
 
-        Button {
-            text: "＋  Tambah foto";
-            primary: true;
-            clicked => { root.add-image(); }
-        }
-
-        Text {
-            text: "METODE STACKING";
-            color: #91a1c7;
-            font-size: 11px;
-            letter-spacing: 1px;
-        }
-        ComboBox {
-            model: ["Mean", "Median", "Maximum", "Minimum", "Sigma Clipping"];
-            current-index: <=> root.mode-index;
-        }
-
-        Text {
-            text: "STATUS";
-            color: #91a1c7;
-            font-size: 11px;
-            letter-spacing: 1px;
-        }
         Rectangle {
-            background: #151e34;
-            border-radius: 12px;
-            padding: 14px;
-            height: 90px;
-            Text {
-                text: root.status;
-                color: #d6def1;
-                font-size: 13px;
-                wrap: word-wrap;
-                vertical-alignment: center;
+            height: 42px; background: #171e2b; border-radius: 10px;
+            HorizontalLayout {
+                spacing: 4px; padding: 4px;
+                for tab[index] in ["Frames", "Stack", "Calibration", "Export"] : Rectangle {
+                    background: root.page == index ? #2b3c5b : transparent;
+                    border-radius: 7px;
+                    Text { text: tab; color: root.page == index ? #edf3ff : #8997ad; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                    TouchArea { clicked => { root.page = index; } }
+                }
             }
         }
 
-        Button {
-            text: root.busy ? "Memproses..." : "Mulai stacking";
-            enabled: root.image-count >= 2 && !root.busy;
-            primary: true;
-            clicked => { root.start-stack(); }
+        if root.page == 0 : VerticalLayout {
+            spacing: 10px;
+            Text { text: "IMAGE FRAMES"; color: #dce5f5; font-size: 15px; font-weight: 650; }
+            Rectangle {
+                height: 112px; background: #151e2c; border-radius: 12px; border-width: 1px; border-color: #29384e;
+                VerticalLayout { alignment: center; spacing: 5px;
+                    Text { text: "▧"; color: #91b5ff; font-size: 27px; horizontal-alignment: center; }
+                    Text { text: "{root.image-count} frames loaded"; color: #e7edf8; font-size: 17px; horizontal-alignment: center; }
+                    Text { text: "JPEG  •  PNG  •  TIFF"; color: #8797b0; font-size: 10px; horizontal-alignment: center; }
+                }
+            }
+            Button { text: "+  Add images"; primary: true; clicked => { root.add-image(); } }
+            Rectangle { background: #151e2c; border-radius: 10px; padding: 12px; height: 62px;
+                VerticalLayout { spacing: 4px;
+                    Text { text: "FRAME LIST"; color: #8fa0bc; font-size: 10px; }
+                    Text { text: root.image-count == 0 ? "No images selected yet" : "{root.image-count} images ready for processing"; color: #dbe4f4; font-size: 12px; }
+                }
+            }
+            Text { text: "Tip: use frames with matching dimensions for the current basic stack engine."; color: #7788a3; font-size: 10px; wrap: word-wrap; }
         }
 
-        Text {
-            text: "Pemrosesan berjalan secara lokal di perangkat. Foto tidak diunggah ke server.";
-            color: #7383a6;
-            font-size: 11px;
-            horizontal-alignment: center;
-            wrap: word-wrap;
+        if root.page == 1 : VerticalLayout {
+            spacing: 10px;
+            Text { text: "STACKING"; color: #dce5f5; font-size: 15px; font-weight: 650; }
+            Text { text: "STACK MODE"; color: #8fa0bc; font-size: 10px; }
+            Rectangle { background: #151e2c; border-radius: 10px; padding: 10px; height: 52px;
+                ComboBox { model: ["Mean", "Median", "Maximum", "Minimum", "Sigma Clipping"]; current-index: <=> root.mode-index; }
+            }
+            Rectangle { background: #151e2c; border-radius: 10px; padding: 12px; height: 110px;
+                VerticalLayout { spacing: 7px;
+                    Text { text: "PROCESSING OPTIONS"; color: #8fa0bc; font-size: 10px; }
+                    Text { text: "• Pixel combination method"; color: #d5deee; font-size: 12px; }
+                    Text { text: "• Parallel CPU processing"; color: #d5deee; font-size: 12px; }
+                    Text { text: "• Local on-device processing"; color: #d5deee; font-size: 12px; }
+                }
+            }
+            Button { text: root.busy ? "Processing..." : "Start stacking"; enabled: root.image-count >= 2 && !root.busy; primary: true; clicked => { root.start-stack(); } }
         }
-        Text {
-            text: "FrameStack • Rust Engine";
-            color: #52617f;
-            font-size: 10px;
-            horizontal-alignment: center;
+
+        if root.page == 2 : VerticalLayout {
+            spacing: 10px;
+            Text { text: "CALIBRATION"; color: #dce5f5; font-size: 15px; font-weight: 650; }
+            for item in ["Dark frames", "Flat frames", "Bias frames", "Hot-pixel correction"] : Rectangle {
+                height: 48px; background: #151e2c; border-radius: 9px; padding: 12px;
+                Text { text: item; color: #d6e0f0; font-size: 12px; vertical-alignment: center; }
+            }
+            Text { text: "Calibration controls are planned; not active in this build."; color: #8493aa; font-size: 10px; wrap: word-wrap; }
         }
+
+        if root.page == 3 : VerticalLayout {
+            spacing: 10px;
+            Text { text: "EXPORT"; color: #dce5f5; font-size: 15px; font-weight: 650; }
+            Rectangle { background: #151e2c; border-radius: 10px; padding: 12px; height: 72px;
+                VerticalLayout { spacing: 5px;
+                    Text { text: "PNG output"; color: #e1e9f7; font-size: 13px; }
+                    Text { text: "Current Android prototype exports PNG."; color: #8999b2; font-size: 10px; }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: #263247; }
+        Text { text: "STATUS"; color: #8fa0bc; font-size: 9px; }
+        Rectangle { height: 50px; background: #151e2c; border-radius: 9px; padding: 10px;
+            Text { text: root.status; color: #cbd7e9; font-size: 11px; wrap: word-wrap; vertical-alignment: center; }
+        }
+        Text { text: "FrameStack  /  Rust image engine"; color: #62738e; font-size: 9px; horizontal-alignment: center; }
     }
 }
