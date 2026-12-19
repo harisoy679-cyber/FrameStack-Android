@@ -1,0 +1,44 @@
+name: Build FrameStack Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "src/**"
+      - ".github/workflows/android.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK and NDK
+        run: sdkmanager "platforms;android-35" "ndk;27.0.12077973" "build-tools;35.0.0"
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --locked
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Build Android APK
+        env:
+          ANDROID_NDK_ROOT: ${{ env.ANDROID_HOME }}/ndk/27.0.12077973
+        run: cargo apk build --release --lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FrameStack-Android-APK
+          path: target/release/apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
