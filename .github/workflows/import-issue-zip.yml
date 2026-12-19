@@ -1,0 +1,47 @@
+name: Import FrameStack ZIP from issue attachment
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: read
+
+jobs:
+  import-zip:
+    if: github.event.issue.number == 1 && github.event.comment.user.login == 'harisoy679-cyber'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find ZIP attachment URL
+        id: attachment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.comment.body || "";
+            const urls = [...body.matchAll(/https?:\/\/[^\s)]+/g)].map(m => m[0].replace(/[>,]+$/, ""));
+            const zip = urls.find(url => /\.zip(?:\?|$)/i.test(url) && /user-attachments|github\.com/i.test(url));
+            if (!zip) core.setFailed("Komentar belum berisi tautan lampiran .zip. Lampirkan framestack.zip lalu kirim komentar.");
+            core.setOutput("url", zip);
+      - name: Download and validate archive
+        env:
+          ZIP_URL: ${{ steps.attachment.outputs.url }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 "$ZIP_URL" -o /tmp/framestack.zip
+          unzip -t /tmp/framestack.zip
+          unzip -Z1 /tmp/framestack.zip | grep -q '^framestack/'
+          mkdir /tmp/import
+          unzip -q /tmp/framestack.zip -d /tmp/import
+          test -f /tmp/import/framestack/Cargo.toml
+          test -d /tmp/import/framestack/src
+      - name: Replace repository files with extracted project
+        run: |
+          set -euo pipefail
+          git rm -r -f --ignore-unmatch .
+          cp -a /tmp/import/framestack/. .
+          git add -A
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Import FrameStack Rust foundation from ZIP"
+          git push origin HEAD:main
