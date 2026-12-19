@@ -1,0 +1,119 @@
+import { Button, ComboBox } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    title: "FrameStack";
+    width: 420px;
+    height: 820px;
+    background: #0b1020;
+
+    in-out property <int> image-count: 0;
+    in-out property <string> status: "Tambahkan foto langit untuk mulai stacking.";
+    in-out property <bool> busy: false;
+    callback add-image();
+    callback start-stack();
+
+    VerticalLayout {
+        padding: 22px;
+        spacing: 14px;
+
+        Text {
+            text: "FrameStack";
+            color: #f4f6ff;
+            font-size: 30px;
+            font-weight: 700;
+        }
+        Text {
+            text: "ASTROPHOTOGRAPHY IMAGE STACKER";
+            color: #91a1c7;
+            font-size: 11px;
+            letter-spacing: 1px;
+        }
+
+        Rectangle {
+            height: 130px;
+            background: #151e34;
+            border-radius: 16px;
+            border-width: 1px;
+            border-color: #293858;
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Text {
+                    text: "\\(image-count)"; // replaced by binding below
+                    visible: false;
+                }
+                Text {
+                    text: "\\{image-count} foto dipilih";
+                    color: #ffffff;
+                    font-size: 24px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Pilih foto JPEG, PNG, atau TIFF";
+                    color: #9eacc8;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                }
+            }
+        }
+
+        Button {
+            text: "＋  Tambah foto";
+            primary: true;
+            clicked => { root.add-image(); }
+        }
+
+        Text {
+            text: "METODE STACKING";
+            color: #91a1c7;
+            font-size: 11px;
+            letter-spacing: 1px;
+        }
+        ComboBox {
+            model: ["Mean", "Median", "Maximum", "Minimum", "Sigma Clipping"];
+            current-index: 0;
+        }
+
+        Text {
+            text: "STATUS";
+            color: #91a1c7;
+            font-size: 11px;
+            letter-spacing: 1px;
+        }
+        Rectangle {
+            background: #151e34;
+            border-radius: 12px;
+            padding: 14px;
+            height: 90px;
+            Text {
+                text: root.status;
+                color: #d6def1;
+                font-size: 13px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+
+        Button {
+            text: root.busy ? "Memproses..." : "Mulai stacking";
+            enabled: root.image-count >= 2 && !root.busy;
+            primary: true;
+            clicked => { root.start-stack(); }
+        }
+
+        Text {
+            text: "Pemrosesan berjalan secara lokal di perangkat. Tidak ada foto yang diunggah ke server.";
+            color: #7383a6;
+            font-size: 11px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "FrameStack • Rust Engine";
+            color: #52617f;
+            font-size: 10px;
+            horizontal-alignment: center;
+        }
+    }
+}
