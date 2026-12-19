@@ -29,7 +29,10 @@ jobs:
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-        run: yes | sdkmanager --licenses >/dev/null 2>&1 || true; sdkmanager "platform-tools" "platforms;android-35" "ndk;27.0.12077973" "build-tools;35.0.0"
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/16.0/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "ndk;27.0.12077973" "build-tools;35.0.0"
       - name: Install cargo-apk
         run: cargo install cargo-apk --locked
       - name: Check formatting
