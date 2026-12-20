@@ -134,6 +134,7 @@ struct App {
     use_wb: bool,
     preview_size: usize,
     output_path: String,
+    output_tiff: bool,
 
     roots: Vec<(String, PathBuf)>,
     browser: Option<Browser>,
@@ -213,6 +214,7 @@ impl App {
             use_wb: true,
             preview_size: if cfg!(target_os = "android") { 800 } else { 1000 },
             output_path: output,
+            output_tiff: false,
             roots: default_roots(&start_dir),
             browser: None,
             tab: Tab::Photos,
@@ -526,6 +528,21 @@ impl App {
             ui.checkbox(&mut self.auto_gamma, "Gamma otomatis");
             if !self.auto_gamma {
                 ui.add(egui::Slider::new(&mut self.gamma, 0.5..=3.0));
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Format file:");
+            let previous = self.output_tiff;
+            egui::ComboBox::from_id_salt("output_format")
+                .selected_text(if self.output_tiff { "TIFF (.tif)" } else { "PNG (.png)" })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.output_tiff, false, "PNG (.png)");
+                    ui.selectable_value(&mut self.output_tiff, true, "TIFF (.tif)");
+                });
+            if previous != self.output_tiff {
+                let mut path = PathBuf::from(self.output_path.trim());
+                path.set_extension(if self.output_tiff { "tif" } else { "png" });
+                self.output_path = path.display().to_string();
             }
         });
         ui.checkbox(&mut self.sixteen_bit, "16-bit (PNG/TIFF)");
