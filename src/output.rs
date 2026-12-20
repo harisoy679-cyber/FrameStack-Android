@@ -32,13 +32,19 @@ fn percentile_range(data: &[f32], lo_p: f32, hi_p: f32) -> (f32, f32) {
 
 /// Convert a stacked frame to display-ready 0..1 values.
 pub fn to_display(frame: &Frame, p: &OutputParams, any_raw: bool) -> Frame {
+    // Astrophotography stacks are usually linear and occupy only a tiny
+    // fraction of the 0..1 display range. Use a robust percentile stretch,
+    // then fall back to finite data extrema if the percentile range collapses.
     let (lo, hi) = if p.stretch {
-        let (lo, hi) = percentile_range(&frame.data, 0.5, 99.95);
-        if hi - lo > 1e-6 {
-            (lo, hi)
-        } else {
-            (0.0, 1.0)
+        let (mut lo, mut hi) = percentile_range(&frame.data, 0.5, 99.95);
+        if hi - lo <= 1e-6 {
+            let mut finite = frame.data.iter().copied().filter(|v| v.is_finite());
+            if let Some(first) = finite.next() {
+                lo = finite.clone().fold(first, f32::min);
+                hi = finite.fold(first, f32::max);
+            }
         }
+        if hi - lo > 1e-9 { (lo, hi) } else { (0.0, 1.0) }
     } else {
         (0.0, 1.0)
     };
@@ -49,7 +55,7 @@ pub fn to_display(frame: &Frame, p: &OutputParams, any_raw: bool) -> Frame {
         .data
         .par_iter()
         .map(|&v| {
-            let x = ((v - lo) * scale).clamp(0.0, 1.0);
+            let x = if v.is_finite() { ((v - lo) * scale).clamp(0.0, 1.0) } else { 0.0 };
             if (inv - 1.0).abs() < 1e-6 {
                 x
             } else {
