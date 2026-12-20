@@ -206,7 +206,8 @@ impl App {
             reference: 1,
             min_confidence: 0.01,
             stack: StackParams::default(),
-            stretch: false,
+            // Linear astro stacks need a display stretch by default; without it they often look black.
+            stretch: true,
             auto_gamma: true,
             gamma: 2.2,
             sixteen_bit: false,
