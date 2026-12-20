@@ -186,7 +186,15 @@ fn default_roots(start: &Path) -> Vec<(String, PathBuf)> {
 
 impl App {
     fn new(start_dir: PathBuf) -> Self {
-        let output = start_dir.join("stacked.png").display().to_string();
+        // Save Android results to the shared Pictures directory so they are
+        // visible in Gallery and other photo apps, not inside app-private data.
+        let output = if cfg!(target_os = "android") {
+            PathBuf::from("/storage/emulated/0/Pictures/FrameStack/FrameStack_Stacked.png")
+        } else {
+            start_dir.join("stacked.png")
+        }
+        .display()
+        .to_string();
         App {
             lights: vec![],
             darks: vec![],
