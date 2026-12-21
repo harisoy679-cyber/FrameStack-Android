@@ -551,7 +551,19 @@ impl App {
         ui.checkbox(&mut self.resize, "Samakan ukuran frame berbeda");
         ui.add(egui::Slider::new(&mut self.preview_size, 300..=2000).text("ukuran pratinjau"));
         ui.label("File output:");
-        ui.add(egui::TextEdit::singleline(&mut self.output_path).desired_width(f32::INFINITY));
+        let output_edit = ui.add(egui::TextEdit::singleline(&mut self.output_path).desired_width(f32::INFINITY));
+        if output_edit.changed() {
+            match Path::new(self.output_path.trim())
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .as_deref()
+            {
+                Some("tif") | Some("tiff") => self.output_tiff = true,
+                Some("png") => self.output_tiff = false,
+                _ => {}
+            }
+        }
     }
 
     fn ui_actions(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
