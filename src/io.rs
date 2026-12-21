@@ -198,11 +198,80 @@ pub fn demosaic_bilinear(raw: &[f32], w: usize, h: usize, pattern: &[[u8; 6]; 6]
     out
 }
 
-/// Save a display-ready frame (0..1). 16-bit is used for PNG/TIFF when requested.
+/// Output formats supported by the stacker.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum OutputFormat {
+    Png,
+    Tiff,
+    Jpeg,
+}
+
+impl OutputFormat {
+    pub const ALL: [OutputFormat; 3] = [OutputFormat::Png, OutputFormat::Tiff, OutputFormat::Jpeg];
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            OutputFormat::Png => "PNG",
+            OutputFormat::Tiff => "TIFF",
+            OutputFormat::Jpeg => "JPEG",
+        }
+    }
+
+    pub fn extension(&self) -> &'static str {
+        match self {
+            OutputFormat::Png => "png",
+            OutputFormat::Tiff => "tif",
+            OutputFormat::Jpeg => "jpg",
+        }
+    }
+
+    pub fn supports_16bit(&self) -> bool {
+        !matches!(self, OutputFormat::Jpeg)
+    }
+
+    pub fn from_path(path: &Path) -> Option<OutputFormat> {
+        match ext_of(path).as_str() {
+            "png" => Some(OutputFormat::Png),
+            "tif" | "tiff" => Some(OutputFormat::Tiff),
+            "jpg" | "jpeg" => Some(OutputFormat::Jpeg),
+            _ => None,
+        }
+    }
+}
+
+/// Resolve an output path. Explicit format replaces the extension; otherwise the
+/// extension selects the encoder and a missing extension defaults to PNG.
+pub fn resolve_output(path: &Path, format: Option<OutputFormat>) -> Result<PathBuf> {
+    if let Some(format) = format {
+        return Ok(path.with_extension(format.extension()));
+    }
+    if path.extension().is_none() {
+        return Ok(path.with_extension("png"));
+    }
+    if OutputFormat::from_path(path).is_none() {
+        bail!(
+            "ekstensi output tidak dikenali: {} (gunakan .png, .tif/.tiff atau .jpg/.jpeg, atau pilih format)",
+            path.display()
+        );
+    }
+    Ok(path.to_path_buf())
+}
+
+/// Save a display-ready frame (0..1). PNG and TIFF support 8/16-bit RGB;
+/// JPEG is always written as 8-bit RGB. The encoder is selected explicitly.
 pub fn save(path: &Path, frame: &Frame, bits: u8) -> Result<()> {
-    let ext = ext_of(path);
+    let format = OutputFormat::from_path(path).ok_or_else(|| {
+        anyhow!("ekstensi output tidak dikenali: {} (gunakan .png, .tif/.tiff atau .jpg/.jpeg)", path.display())
+    })?;
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() && !parent.exists() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("gagal membuat folder {}", parent.display()))?;
+        }
+    }
+
     let (w, h) = (frame.w as u32, frame.h as u32);
-    if bits == 16 && matches!(ext.as_str(), "png" | "tif" | "tiff") {
+    if bits > 8 && format.supports_16bit() {
         let data: Vec<u16> = frame
             .data
             .par_iter()
@@ -210,13 +279,23 @@ pub fn save(path: &Path, frame: &Frame, bits: u8) -> Result<()> {
             .collect();
         let img: ImageBuffer<Rgb<u16>, Vec<u16>> =
             ImageBuffer::from_raw(w, h, data).ok_or_else(|| anyhow!("buffer output tidak valid"))?;
-        img.save(path)?;
+        img.save_with_format(path, image_format(format))
+            .with_context(|| format!("gagal menyimpan {}", path.display()))?;
     } else {
         let img: ImageBuffer<Rgb<u8>, Vec<u8>> =
             ImageBuffer::from_raw(w, h, to_rgb8(&frame.data)).ok_or_else(|| anyhow!("buffer output tidak valid"))?;
-        img.save(path)?;
+        img.save_with_format(path, image_format(format))
+            .with_context(|| format!("gagal menyimpan {}", path.display()))?;
     }
     Ok(())
+}
+
+fn image_format(format: OutputFormat) -> image::ImageFormat {
+    match format {
+        OutputFormat::Png => image::ImageFormat::Png,
+        OutputFormat::Tiff => image::ImageFormat::Tiff,
+        OutputFormat::Jpeg => image::ImageFormat::Jpeg,
+    }
 }
 
 pub fn to_rgb8(data: &[f32]) -> Vec<u8> {
@@ -266,4 +345,56 @@ mod tests {
         assert!(!is_raw(Path::new("x.jpg")));
         assert!(is_supported(Path::new("x.tif")));
     }
+    fn gradient(w: usize, h: usize) -> Frame {
+        let mut f = Frame::new(w, h);
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) * 3;
+                f.data[i] = x as f32 / (w - 1) as f32;
+                f.data[i + 1] = y as f32 / (h - 1) as f32;
+                f.data[i + 2] = 0.5;
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn saves_and_reads_back_all_formats() {
+        let dir = std::env::temp_dir().join(format!("framestack_save_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let frame = gradient(40, 30);
+        for (name, bits, expect16) in [
+            ("a.png", 8u8, false),
+            ("b.png", 16, true),
+            ("c.tif", 8, false),
+            ("d.tif", 16, true),
+            ("e.tiff", 16, true),
+            ("f.jpg", 8, false),
+            ("g.jpeg", 16, false),
+        ] {
+            let path = dir.join(name);
+            save(&path, &frame, bits).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+            assert!(path.metadata().unwrap().len() > 0, "{name} is empty");
+            let image = image::open(&path).unwrap_or_else(|e| panic!("{name}: cannot read back: {e}"));
+            assert_eq!((image.width(), image.height()), (40, 30), "{name}");
+            let is16 = matches!(image.color(), image::ColorType::Rgb16 | image::ColorType::Rgba16);
+            assert_eq!(is16, expect16, "{name}: colour type {:?}", image.color());
+        }
+        let tiff = image::open(dir.join("d.tif")).unwrap().to_rgb16();
+        let pixel = tiff.get_pixel(20, 0);
+        assert!((pixel[0] as f32 / 65535.0 - 20.0 / 39.0).abs() < 1e-3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn output_path_resolution() {
+        assert_eq!(resolve_output(Path::new("out/result"), None).unwrap(), PathBuf::from("out/result.png"));
+        assert_eq!(resolve_output(Path::new("out/result"), Some(OutputFormat::Tiff)).unwrap(), PathBuf::from("out/result.tif"));
+        assert_eq!(resolve_output(Path::new("a.png"), Some(OutputFormat::Tiff)).unwrap(), PathBuf::from("a.tif"));
+        assert_eq!(resolve_output(Path::new("a.TIFF"), None).unwrap(), PathBuf::from("a.TIFF"));
+        assert!(resolve_output(Path::new("a.xyz"), None).is_err());
+        assert_eq!(OutputFormat::from_path(Path::new("x.tiff")), Some(OutputFormat::Tiff));
+        assert_eq!(OutputFormat::from_path(Path::new("x.JPEG")), Some(OutputFormat::Jpeg));
+    }
+
 }
