@@ -4,7 +4,7 @@ use framestack::align::AlignMode;
 use framestack::output::{to_display, OutputParams};
 use framestack::pipeline::{self, Event, Settings};
 use framestack::stack::{Mode, StackParams};
-use framestack::io;
+use framestack::io::{self, OutputFormat};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
@@ -19,9 +19,13 @@ struct Cli {
     /// Light frames (file atau folder). Kosongkan untuk membuka GUI.
     inputs: Vec<PathBuf>,
 
-    /// File output (png/jpg/tif sesuai ekstensi)
+    /// File output (format mengikuti ekstensi: .png, .tif/.tiff, .jpg/.jpeg)
     #[arg(short, long, default_value = "stacked.png")]
     output: PathBuf,
+
+    /// Format output; menggantikan ekstensi pada --output (png, tiff, jpeg)
+    #[arg(short = 'f', long, value_enum)]
+    format: Option<OutputFormat>,
 
     /// Mode blending
     #[arg(short, long, value_enum, default_value_t = Mode::Mean)]
@@ -118,7 +122,13 @@ fn main() -> Result<()> {
         }
     }
 
-    let bits = if cli.bits > 8 { 16 } else { 8 };
+    let out_path = io::resolve_output(&cli.output, cli.format)?;
+    let out_format = OutputFormat::from_path(&out_path);
+    let mut bits = if cli.bits > 8 { 16 } else { 8 };
+    if bits == 16 && out_format == Some(OutputFormat::Jpeg) {
+        eprintln!("Catatan: JPEG hanya mendukung 8-bit; memakai 8-bit.");
+        bits = 8;
+    }
     let settings = Settings {
         lights: cli.inputs,
         darks: cli.darks,
@@ -152,12 +162,12 @@ fn main() -> Result<()> {
         bail!("semua frame dilewati");
     }
     let display = to_display(&outcome.frame, &settings.output, outcome.any_raw);
-    io::save(&cli.output, &display, settings.output.bits)?;
+    io::save(&out_path, &display, settings.output.bits)?;
     eprintln!(
         "Selesai: {} frame dipakai, {} dilewati -> {}",
         outcome.used,
         outcome.skipped,
-        cli.output.display()
+        out_path.display()
     );
     Ok(())
 }
